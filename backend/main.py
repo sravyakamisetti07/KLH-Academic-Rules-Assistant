@@ -10,8 +10,10 @@ from google import genai
 
 from rag import retrieve_context
 
+# Load environment variables
 load_dotenv()
 
+# Gemini configuration
 API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
@@ -20,35 +22,47 @@ if not API_KEY:
 
 client = genai.Client(api_key=API_KEY)
 
-app = FastAPI(title="KLH Academic Rules Assistant")
+# FastAPI application
+app = FastAPI(
+    title="KLH Academic Rules Assistant",
+    description="AI-powered assistant for KLH Y25 B.Tech academic regulations"
+)
+
+# CORS configuration
+ALLOWED_ORIGINS = ["http://localhost:5173"]
+
+FRONTEND_URL = os.getenv("FRONTEND_URL")
+
+if FRONTEND_URL:
+    ALLOWED_ORIGINS.append(FRONTEND_URL.rstrip("/"))
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 
+# Request model
 class QuestionRequest(BaseModel):
     question: str
 
 
+# Citation cleaning
 def clean_citations(answer, retrieved_pages):
 
-    # Convert retrieved page numbers to integers
     retrieved_pages = {
         int(page) for page in retrieved_pages
     }
 
     cited_pages = set()
 
-    # Recognize individual and grouped citations:
-    # [Page 11]
-    # [Page 11, Page 12]
-    # [Pages 11, 12]
-    citation_pattern = r"\[\s*Pages?\s+(\d+(?:\s*,\s*(?:Pages?\s+)?\d+)*)\s*\]"
+    citation_pattern = (
+        r"\[\s*Pages?\s+"
+        r"(\d+(?:\s*,\s*(?:Pages?\s+)?\d+)*)\s*\]"
+    )
 
     def replace_citation(match):
 
@@ -62,12 +76,12 @@ def clean_citations(answer, retrieved_pages):
 
         cited_pages.update(valid_pages)
 
-        # Convert grouped citations into individual citations
         if not valid_pages:
             return ""
 
         return " ".join(
-            f"[Page {page}]" for page in valid_pages
+            f"[Page {page}]"
+            for page in valid_pages
         )
 
     cleaned_answer = re.sub(
@@ -80,6 +94,7 @@ def clean_citations(answer, retrieved_pages):
     return cleaned_answer.strip(), sorted(cited_pages)
 
 
+# Home endpoint
 @app.get("/")
 def home():
     return {
@@ -87,6 +102,7 @@ def home():
     }
 
 
+# Health endpoint
 @app.get("/health")
 def health():
     return {
@@ -94,6 +110,7 @@ def health():
     }
 
 
+# Ask endpoint
 @app.post("/ask")
 def ask_question(request: QuestionRequest):
 
@@ -108,9 +125,12 @@ def ask_question(request: QuestionRequest):
     try:
 
         # Step 1: Retrieve relevant regulations
-        retrieved = retrieve_context(question, top_k=8)
+        retrieved = retrieve_context(
+            question,
+            top_k=8
+        )
 
-        # If no relevant context is found, do not call Gemini
+        # Handle missing context
         if not retrieved:
             return {
                 "question": question,
@@ -130,10 +150,11 @@ def ask_question(request: QuestionRequest):
         )
 
         retrieved_pages = {
-            int(item["page"]) for item in retrieved
+            int(item["page"])
+            for item in retrieved
         }
 
-        # Step 3: Generate a grounded answer
+        # Step 3: Grounded answer prompt
         prompt = f"""
 You are the KLH Academic Rules Assistant.
 
@@ -151,19 +172,15 @@ STRICT RULES:
 5. Include important conditions and exceptions when relevant.
 6. Cite every factual regulation using the exact format
    [Page N], where N is a page number shown in the context.
-7. Always use individual citations. Never group pages
-   into a citation such as [Page 11, Page 12].
+7. Always use individual citations.
 8. Never cite a page that is not included in the context.
 9. Do not list every retrieved page as a source.
-   Cite only pages that directly support your answer.
 10. If the context does not contain enough information,
     clearly say that the information was not found.
-11. For unrelated questions or questions about people,
-    do not invent an answer. Explain that the regulations
+11. For unrelated questions, explain that the regulations
     do not contain that information.
-12. Distinguish between a normal eligibility rule and
-    exceptional relaxation. Do not describe an exception
-    as an automatic entitlement.
+12. Distinguish between normal eligibility and exceptional
+    relaxation.
 13. Do not confuse attendance requirements with
     attendance-based marks.
 
@@ -197,6 +214,7 @@ STUDENT QUESTION:
 ANSWER:
 """
 
+        # Step 4: Generate answer using Gemini
         response = client.models.generate_content(
             model=MODEL,
             contents=prompt
@@ -207,7 +225,7 @@ ANSWER:
                 "Gemini returned an empty response."
             )
 
-        # Step 4: Validate and normalize citations
+        # Step 5: Validate citations
         answer, source_pages = clean_citations(
             response.text,
             retrieved_pages
@@ -221,7 +239,10 @@ ANSWER:
 
     except Exception as e:
 
-        print("Error while answering question:", str(e))
+        print(
+            "Error while answering question:",
+            str(e)
+        )
 
         raise HTTPException(
             status_code=500,

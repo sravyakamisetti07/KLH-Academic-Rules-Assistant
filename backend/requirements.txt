@@ -1,8 +1,8 @@
+
 fastapi
 uvicorn
 pymupdf
 chromadb
-sentence-transformers
 google-genai
 python-dotenv
 python-multipart
