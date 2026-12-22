@@ -53,7 +53,7 @@ def extract_text():
     doc = pymupdf.open(PDF_PATH)
     pages = []
 
-    for page_number, page in enumerate(doc, start=1):
+    for page_number, page in enumerate(doc, start=2):
         text = page.get_text().strip()
 
         if text:
